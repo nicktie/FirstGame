@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>٢٠٤٨ · دمج الأرقام | Wanees</title>
+<meta name="theme-color" content="#0b0b0f">
+<meta name="description" content="٢٠٤٨ بالعربي — اسحب لتدمج الأرقام المتشابهة وتصل إلى ٢٠٤٨. لعبة أرقام إدمانية على منصّة ونيس.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="game-core.css">
+<style>
+  /* ---- Board shell ------------------------------------------------- */
+  #boardWrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  #board{
+    --n:4; --gap:2.6%;
+    position:relative; direction:ltr; touch-action:none;
+    width:0; height:0;                 /* real size set by layout() */
+    background:var(--card-bg); border:1.5px solid var(--border);
+    border-radius:var(--wg-radius); padding:var(--gap);
+    box-shadow:0 10px 36px rgba(0,0,0,0.45), inset 0 0 40px rgba(0,0,0,0.3);
+  }
+  #cells,#tiles{position:absolute; inset:var(--gap)}
+  .cellbg,.tile{
+    position:absolute; top:0; left:0;
+    width:calc((100% - (var(--n) - 1) * var(--gap)) / var(--n)); aspect-ratio:1;
+    border-radius:12px;
+    transform:translate(calc(var(--x) * (100% + var(--gap))), calc(var(--y) * (100% + var(--gap))));
+  }
+  .cellbg{background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.03)}
+
+  /* ---- Tiles ------------------------------------------------------- */
+  .tile{
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Tajawal',sans-serif; font-weight:900; line-height:1;
+    font-size:var(--fs,2rem);
+    background:var(--bg,#1e1e2a); color:var(--fg,var(--text));
+    border:1.5px solid var(--bd,transparent);
+    box-shadow:var(--sh,0 2px 10px rgba(0,0,0,0.35));
+    transition:transform .12s cubic-bezier(.3,.9,.4,1), background .14s, color .14s, border-color .14s;
+    will-change:transform;
+  }
+  .tile .nv{display:block; transform:translateY(-1px)}
+  .tile.new{animation:tSpawn .18s ease-out}
+  .tile.pop{animation:tPop .18s ease-out}
+  .tile.ghost{z-index:1}
+  @keyframes tSpawn{from{transform:translate(calc(var(--x) * (100% + var(--gap))), calc(var(--y) * (100% + var(--gap)))) scale(.2);opacity:0}}
+  @keyframes tPop{
+    0%{transform:translate(calc(var(--x) * (100% + var(--gap))), calc(var(--y) * (100% + var(--gap)))) scale(1)}
+    50%{transform:translate(calc(var(--x) * (100% + var(--gap))), calc(var(--y) * (100% + var(--gap)))) scale(1.16)}
+    100%{transform:translate(calc(var(--x) * (100% + var(--gap))), calc(var(--y) * (100% + var(--gap)))) scale(1)}
+  }
+
+  /* ---- Score strip -------------------------------------------------- */
+  #scoreRow{display:flex;gap:8px;flex-shrink:0}
+  #scoreRow .wg-scard{padding:8px 10px}
+  #scoreRow .wg-scard .pts{font-size:1.55rem}
+  .gain{position:absolute;left:50%;top:4px;transform:translateX(-50%);
+    font-family:'Tajawal',sans-serif;font-weight:900;font-size:1rem;color:var(--gold-light);
+    pointer-events:none;animation:gUp .75s ease-out forwards}
+  @keyframes gUp{to{opacity:0;transform:translate(-50%,-26px)}}
+
+  #hint{flex-shrink:0;text-align:center;font-size:0.78rem;color:var(--muted);line-height:1.5}
+  @media (max-height:620px){ #hint{display:none} }
+</style>
+</head>
+<body>
+<div class="wg-app">
+  <div class="wg-top">
+    <button class="wg-ico" onclick="WG.goHome()" aria-label="الرئيسية">🏠</button>
+    <div class="wg-pill" style="margin-inline:auto"><span class="lbl">🎯</span><span class="val" id="hudTop">٢</span></div>
+    <button class="wg-ico" id="undoBtn" onclick="undo()" aria-label="تراجع" disabled>↩️</button>
+    <button class="wg-ico" onclick="askNew()" aria-label="لعبة جديدة">🔄</button>
+  </div>
+
+  <div id="scoreRow">
+    <div class="wg-scard" style="--c:var(--gold)"><div class="nm">⭐ النقاط</div><div class="pts" id="hudScore">٠</div></div>
+    <div class="wg-scard" style="--c:var(--p1)"><div class="nm">🏆 الأفضل</div><div class="pts" id="hudBest">٠</div></div>
+  </div>
+
+  <div id="boardWrap">
+    <div id="board" role="application" aria-label="لوحة ٢٠٤٨" tabindex="0">
+      <div id="cells"></div>
+      <div id="tiles"></div>
+    </div>
+  </div>
+
+  <div id="hint">اسحب بإصبعك في أي اتجاه — أو استخدم أسهم لوحة المفاتيح</div>
+</div>
+
+<!-- Start -->
+<div class="wg-overlay" id="startOv">
+  <div class="wg-modal">
+    <div class="wg-title">🔢 ٢٠٤٨</div>
+    <p class="wg-desc">اسحب المربّعات، ادمج المتشابهة، واوصل إلى <b>٢٠٤٨</b>.</p>
+    <div class="wg-rules">
+      👆 اسحب في أي اتجاه فتنزلق كل المربّعات<br>
+      ➕ مربّعان بنفس الرقم يندمجان في واحد مضاعف<br>
+      🎁 بعد كل حركة يظهر مربّع جديد<br>
+      🏆 الهدف: مربّع <b>٢٠٤٨</b> — وبعدها كمّل للأعلى!<br>
+      ↩️ عندك <b>تراجع واحد</b> لكل حركة
+    </div>
+    <button class="wg-btn" id="startBtn" onclick="newGame()">▶ ابدأ</button>
+    <button class="wg-btn sec" onclick="WG.goHome()">🏠 الرئيسية</button>
+  </div>
+</div>
+
+<!-- Win -->
+<div class="wg-overlay" id="winOv" hidden>
+  <div class="wg-modal">
+    <div class="wg-title">🎉 وصلت ٢٠٤٨!</div>
+    <p class="wg-desc" id="winDesc"></p>
+    <button class="wg-btn" onclick="keepGoing()">⬆️ كمّل للأعلى</button>
+    <button class="wg-btn sec" onclick="newGame()">🔄 لعبة جديدة</button>
+  </div>
+</div>
+
+<!-- Game over -->
+<div class="wg-overlay" id="overOv" hidden>
+  <div class="wg-modal">
+    <div class="wg-title" id="overTtl">انتهت اللعبة!</div>
+    <p class="wg-desc" id="overDesc"></p>
+    <button class="wg-btn" onclick="newGame()">🔄 مرّة أخرى</button>
+    <button class="wg-btn sec" onclick="undoFromOver()">↩️ تراجع عن آخر حركة</button>
+    <button class="wg-btn sec" onclick="WG.goHome()">🏠 الرئيسية</button>
+  </div>
+</div>
+
+<!-- Confirm new game -->
+<div class="wg-overlay" id="newOv" hidden>
+  <div class="wg-modal">
+    <div class="wg-title">لعبة جديدة؟</div>
+    <p class="wg-desc">راح تضيع اللوحة الحالية ونقاطها.</p>
+    <button class="wg-btn" onclick="newGame()">نعم، ابدأ من جديد</button>
+    <button class="wg-btn sec" onclick="document.getElementById('newOv').hidden=true">إلغاء</button>
+  </div>
+</div>
+
+<script src="game-core.js"></script>
+<script>
+'use strict';
+/* =========================================================================
+   ٢٠٤٨ · Wanees  —  4×4 merge puzzle, single player, local best score.
+   Tiles are absolutely positioned and moved with transforms so slides and
+   merges animate; the grid itself is plain data.
+   ========================================================================= */
+const GAME = 'arqam';
+const N = 4;
+const SAVE = 'wanees:save:' + GAME;
+const $ = id => document.getElementById(id);
+const ar = WG.ar;
+
+/* --- Tile look per value ------------------------------------------------ */
+const SKIN = {
+  2:    { bg:'#32323f', fg:'#a8a196' },
+  4:    { bg:'#3f3f58', fg:'#c6bdab' },
+  8:    { bg:'#4d4070', fg:'#e0d5bd' },
+  16:   { bg:'#633f80', fg:'#ece1c7' },
+  32:   { bg:'#7e4180', fg:'#f4e9ce' },
+  64:   { bg:'#a4454e', fg:'#f9efd5' },
+  128:  { bg:'#b07a1c', fg:'#fff4d8', sh:'0 2px 14px rgba(201,168,76,0.3)' },
+  256:  { bg:'#c2850e', fg:'#fff8e4', sh:'0 2px 16px rgba(201,168,76,0.38)' },
+  512:  { bg:'#c9a84c', fg:'#1a1508', sh:'0 2px 18px rgba(201,168,76,0.46)' },
+  1024: { bg:'#dcbb55', fg:'#1a1508', sh:'0 2px 22px rgba(240,208,128,0.5)' },
+  2048: { bg:'linear-gradient(135deg,#f0d080,#c9a84c)', fg:'#1a1508', bd:'#fff0c0', sh:'0 0 30px rgba(240,208,128,0.6)' }
+};
+const SKIN_HI = { bg:'#13131a', fg:'#f0d080', bd:'#c9a84c', sh:'0 0 26px rgba(240,208,128,0.45)' };
+function skinOf(v){ return SKIN[v] || SKIN_HI; }
+function fsFactor(v){
+  const d = String(v).length;
+  return d <= 2 ? 0.46 : d === 3 ? 0.38 : d === 4 ? 0.30 : 0.23;
+}
+
+/* --- State -------------------------------------------------------------- */
+let grid = [];           // N×N of tile objects or null
+let tiles = [];          // live tile objects
+let score = 0, best = 0, topVal = 2;
+let uid = 1, busy = false, over = false, wonShown = false;
+let history = null;      // single-step undo snapshot
+let cellPx = 70;
+
+function emptyGrid(){ return Array.from({length:N}, () => Array(N).fill(null)); }
+
+/* --- Layout -------------------------------------------------------------
+   The board must be a square that fits the free space in BOTH axes, so its
+   size is measured and applied rather than left to aspect-ratio. */
+function layout(){
+  const b = $('board'), wrap = $('boardWrap');
+  const avail = Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight));
+  if (avail <= 0) return;
+  b.style.width = avail + 'px';
+  b.style.height = avail + 'px';
+  const pad = avail * 0.026;                       // --gap is 2.6%
+  cellPx = (avail - 2 * pad - 3 * pad) / N;        // padding ×2 + 3 inner gaps
+  tiles.forEach(t => t.el.style.setProperty('--fs', Math.max(11, Math.round(cellPx * fsFactor(t.val))) + 'px'));
+}
+addEventListener('resize', layout);
+addEventListener('orientationchange', () => setTimeout(layout, 120));
+try { new ResizeObserver(layout).observe($('boardWrap')); } catch (e) {}
+
+/* --- DOM ---------------------------------------------------------------- */
+function buildCells(){
+  const f = document.createDocumentFragment();
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++){
+    const d = document.createElement('div');
+    d.className = 'cellbg'; d.style.setProperty('--x', c); d.style.setProperty('--y', r);
+    f.appendChild(d);
+  }
+  $('cells').replaceChildren(f);
+}
+
+function makeTile(r, c, val, isNew){
+  const el = document.createElement('div');
+  el.className = 'tile' + (isNew ? ' new' : '');
+  el.innerHTML = '<span class="nv"></span>';
+  $('tiles').appendChild(el);
+  const t = { id: uid++, val, r, c, el, mergedThis:false };
+  paint(t); place(t);
+  tiles.push(t); grid[r][c] = t;
+  if (val > topVal){ topVal = val; $('hudTop').textContent = ar(topVal); }
+  return t;
+}
+function paint(t){
+  const s = skinOf(t.val);
+  t.el.style.setProperty('--bg', s.bg);
+  t.el.style.setProperty('--fg', s.fg);
+  t.el.style.setProperty('--bd', s.bd || 'transparent');
+  t.el.style.setProperty('--sh', s.sh || '0 2px 10px rgba(0,0,0,0.35)');
+  t.el.style.setProperty('--fs', Math.max(11, Math.round(cellPx * fsFactor(t.val))) + 'px');
+  t.el.firstChild.textContent = ar(t.val);
+}
+function place(t){
+  t.el.style.setProperty('--x', t.c);
+  t.el.style.setProperty('--y', t.r);
+}
+function clearBoard(){
+  tiles.forEach(t => t.el.remove());
+  tiles = []; grid = emptyGrid();
+}
+
+/* --- Spawn -------------------------------------------------------------- */
+function freeCells(){
+  const out = [];
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!grid[r][c]) out.push([r, c]);
+  return out;
+}
+function spawn(){
+  const free = freeCells();
+  if (!free.length) return null;
+  const pick = free[Math.floor(Math.random() * free.length)];
+  return makeTile(pick[0], pick[1], Math.random() < 0.9 ? 2 : 4, true);
+}
+
+/* --- Movement ----------------------------------------------------------- */
+function order(dx, dy){
+  const rs = [], cs = [];
+  for (let i = 0; i < N; i++){ rs.push(i); cs.push(i); }
+  if (dy > 0) rs.reverse();
+  if (dx > 0) cs.reverse();
+  const out = [];
+  for (const r of rs) for (const c of cs) out.push([r, c]);
+  return out;
+}
+
+function move(dx, dy){
+  if (busy || over) return;
+  let moved = false, gained = 0, hitTarget = false;
+  const dying = [];
+  tiles.forEach(t => { t.mergedThis = false; t.el.classList.remove('new', 'pop'); });
+
+  for (const pos of order(dx, dy)){
+    const r0 = pos[0], c0 = pos[1];
+    const t = grid[r0][c0];
+    if (!t) continue;
+    let r = r0, c = c0, absorbed = false;
+    for (;;){
+      const nr = r + dy, nc = c + dx;
+      if (nr < 0 || nr >= N || nc < 0 || nc >= N) break;
+      const o = grid[nr][nc];
+      if (!o){ grid[nr][nc] = t; grid[r][c] = null; r = nr; c = nc; moved = true; continue; }
+      if (o.val === t.val && !o.mergedThis && !t.mergedThis){
+        grid[r][c] = null;
+        o.val *= 2; o.mergedThis = true;
+        paint(o); o.el.classList.add('pop');
+        gained += o.val;
+        if (o.val > topVal){ topVal = o.val; $('hudTop').textContent = ar(topVal); }
+        if (o.val === 2048) hitTarget = true;
+        // the absorbed tile slides onto its target, then disappears
+        t.r = nr; t.c = nc; t.el.classList.add('ghost'); place(t);
+        dying.push(t); absorbed = true;
+        moved = true;
+      }
+      break;
+    }
+    if (!absorbed){ t.r = r; t.c = c; place(t); }
+  }
+
+  // A move that changes nothing still has to notice a dead board — otherwise
+  // a locked grid (e.g. one restored from a save) would never end the game.
+  if (!moved){ if (!canMove()) endGame(); return; }
+
+  if (dying.length){
+    tiles = tiles.filter(t => dying.indexOf(t) < 0);
+    setTimeout(() => dying.forEach(t => t.el.remove()), 140);
+  }
+
+  if (gained){
+    score += gained;
+    showGain(gained);
+    WG.sfx.good();
+  } else {
+    WG.sfx.tap();
+  }
+  WG.vibe(gained ? 12 : 6);
+  updateHud();
+
+  busy = true;
+  setTimeout(() => {
+    spawn();
+    busy = false;
+    save();
+    if (hitTarget && !wonShown){
+      wonShown = true;
+      WG.sfx.win(); WG.vibe([40, 50, 140]);
+      $('winDesc').textContent = 'نقاطك ' + ar(score) + ' — تقدر تكمّل وتوصل أرقام أعلى.';
+      $('winOv').hidden = false;
+      return;
+    }
+    if (!canMove()) endGame();
+  }, 125);
+}
+
+function canMove(){
+  if (freeCells().length) return true;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++){
+    const v = grid[r][c].val;
+    if (c + 1 < N && grid[r][c + 1].val === v) return true;
+    if (r + 1 < N && grid[r + 1][c].val === v) return true;
+  }
+  return false;
+}
+
+function endGame(){
+  over = true;
+  const isRecord = WG.recordBest(GAME, score);
+  best = WG.loadBest(GAME); updateHud();
+  WG.sfx.lose(); WG.vibe([60, 40, 60]);
+  $('overTtl').textContent = isRecord ? '🎉 رقم قياسي جديد!' : 'انتهت اللعبة!';
+  $('overDesc').textContent = 'ما بقي حركة ممكنة · نقاطك ' + ar(score) +
+    ' · أعلى مربّع ' + ar(topVal) + ' · الأفضل ' + ar(best);
+  $('overOv').hidden = false;
+  try { localStorage.removeItem(SAVE); } catch (e) {}
+}
+
+function showGain(n){
+  const card = $('hudScore').parentElement;
+  const g = document.createElement('div');
+  g.className = 'gain'; g.textContent = '+' + ar(n);
+  card.appendChild(g);
+  setTimeout(() => g.remove(), 780);
+}
+
+function updateHud(){
+  $('hudScore').textContent = ar(score);
+  if (score > best){ best = score; WG.saveBest(GAME, best); }
+  $('hudBest').textContent = ar(best);
+  $('hudTop').textContent = ar(topVal);
+  $('undoBtn').disabled = !history;
+}
+
+/* --- Undo (one step) ----------------------------------------------------- */
+function snapshot(){
+  history = {
+    cells: grid.map(row => row.map(t => (t ? t.val : 0))),
+    score: score, topVal: topVal, wonShown: wonShown
+  };
+}
+function restore(snap){
+  clearBoard();
+  score = snap.score; topVal = snap.topVal; over = false; wonShown = snap.wonShown;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++){
+    if (snap.cells[r][c]) makeTile(r, c, snap.cells[r][c], false);
+  }
+  updateHud(); save();
+}
+function undo(){
+  if (!history || busy) return;
+  const snap = history; history = null;
+  $('overOv').hidden = true; $('winOv').hidden = true;
+  restore(snap);
+  WG.sfx.tick(); WG.vibe(8);
+}
+function undoFromOver(){
+  if (!history){ WG.toast('ما فيه حركة للتراجع عنها'); return; }
+  undo();
+}
+
+/* --- Persistence (resume an unfinished board) ---------------------------- */
+function save(){
+  try {
+    localStorage.setItem(SAVE, JSON.stringify({
+      cells: grid.map(row => row.map(t => (t ? t.val : 0))), score: score, topVal: topVal, wonShown: wonShown
+    }));
+  } catch (e) {}
+}
+function loadSave(){
+  try {
+    const raw = localStorage.getItem(SAVE);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || !Array.isArray(s.cells) || s.cells.length !== N) return null;
+    let any = false;
+    for (const row of s.cells) for (const v of row) if (v > 0) any = true;
+    return any ? s : null;
+  } catch (e) { return null; }
+}
+
+/* --- Lifecycle ----------------------------------------------------------- */
+function askNew(){
+  if (over || !tiles.length){ newGame(); return; }
+  $('newOv').hidden = false;
+}
+function newGame(){
+  WG.initAudio();
+  $('startOv').hidden = true; $('overOv').hidden = true;
+  $('winOv').hidden = true;   $('newOv').hidden = true;
+  clearBoard();
+  score = 0; topVal = 2; over = false; wonShown = false; history = null; busy = false;
+  layout();
+  spawn(); spawn();
+  updateHud(); save();
+  $('board').focus({ preventScroll:true });
+}
+function keepGoing(){
+  $('winOv').hidden = true;
+  if (!canMove()) endGame();
+}
+
+/* --- Input: swipe -------------------------------------------------------- */
+const board = $('board');
+let sx = 0, sy = 0, sid = null;
+board.addEventListener('pointerdown', e => {
+  if (busy || over) return;
+  sid = e.pointerId; sx = e.clientX; sy = e.clientY;
+  try { board.setPointerCapture(sid); } catch (err) {}
+});
+board.addEventListener('pointermove', e => {
+  if (sid === null || e.pointerId !== sid) return;
+  const dx = e.clientX - sx, dy = e.clientY - sy;
+  if (Math.abs(dx) < 26 && Math.abs(dy) < 26) return;
+  sid = null;
+  try { board.releasePointerCapture(e.pointerId); } catch (err) {}
+  WG.initAudio(); snapshot();
+  if (Math.abs(dx) > Math.abs(dy)) move(dx > 0 ? 1 : -1, 0);
+  else move(0, dy > 0 ? 1 : -1);
+});
+function endPtr(e){
+  if (sid !== null && e.pointerId === sid){
+    sid = null;
+    try { board.releasePointerCapture(e.pointerId); } catch (err) {}
+  }
+}
+board.addEventListener('pointerup', endPtr);
+board.addEventListener('pointercancel', endPtr);
+
+/* --- Input: keyboard ------------------------------------------------------ */
+const KEYS = {
+  ArrowRight:[1,0], ArrowLeft:[-1,0], ArrowUp:[0,-1], ArrowDown:[0,1],
+  d:[1,0], a:[-1,0], w:[0,-1], s:[0,1], D:[1,0], A:[-1,0], W:[0,-1], S:[0,1]
+};
+addEventListener('keydown', e => {
+  if (e.key === 'z' || e.key === 'Z'){ undo(); return; }
+  const k = KEYS[e.key];
+  if (!k) return;
+  e.preventDefault();
+  if (busy || over || !$('startOv').hidden || !$('winOv').hidden || !$('newOv').hidden) return;
+  WG.initAudio(); snapshot(); move(k[0], k[1]);
+});
+
+/* --- Boot ----------------------------------------------------------------- */
+buildCells();
+best = WG.loadBest(GAME);
+grid = emptyGrid();
+$('hudBest').textContent = ar(best);
+layout();
+
+const resume = loadSave();
+if (resume){
+  score = resume.score || 0; topVal = resume.topVal || 2; wonShown = !!resume.wonShown;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++){
+    if (resume.cells[r][c]) makeTile(r, c, resume.cells[r][c], false);
+  }
+  updateHud();
+  const ov = $('startOv');
+  ov.querySelector('.wg-desc').innerHTML = 'عندك لوحة محفوظة بـ<b> ' + ar(score) + ' </b>نقطة — كمّل منها أو ابدأ من جديد.';
+  const btn = $('startBtn');
+  btn.textContent = '▶ كمّل اللعبة';
+  btn.setAttribute('onclick', 'resumeGame()');
+  const fresh = document.createElement('button');
+  fresh.className = 'wg-btn sec'; fresh.textContent = '🔄 لعبة جديدة';
+  fresh.setAttribute('onclick', 'newGame()');
+  btn.after(fresh);
+}
+function resumeGame(){
+  WG.initAudio();
+  $('startOv').hidden = true;
+  busy = false; over = false;
+  layout();
+  $('board').focus({ preventScroll:true });
+  if (!canMove()) endGame();
+}
+
+WG.onHidden(() => { if (!over && tiles.length) save(); });
+WG.registerSW();
+</script>
+</body>
+</html>

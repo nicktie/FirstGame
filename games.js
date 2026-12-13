@@ -32,6 +32,7 @@
     { id:'wanees3d', title:'عالم ونيس 3D',       icon:'🌳',  launch:{ href:'wanees3d.html' }, file:'./wanees3d.html' },
     { id:'tetris',   title:'تتريس',              icon:'🎮',  launch:{ href:'tetris.html' },   file:'./tetris.html' },
     { id:'meow',     title:'ميودوكو',            icon:'🐱',  launch:{ href:'meow.html' },     file:'./meow.html' },
+    { id:'arqam',    title:'٢٠٤٨',               icon:'🔢',  launch:{ href:'arqam.html' },    file:'./arqam.html' },
     { id:'wanees',   title:'ونيس',               icon:'🍄',  launch:{ kind:'wanees' } }
   ];
 
