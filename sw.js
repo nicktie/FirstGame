@@ -1,9 +1,9 @@
-const CACHE = 'wanees-v118';
+const CACHE = 'wanees-v119';
 const RUNTIME = 'wanees-runtime-v5';
 
 // Standalone game files come from the shared registry (games.js) so adding a
 // game needs no edit here. Fall back to a static list if the import fails.
-let GAME_FILES = ['./colors.html', './iram.html', './borj.html', './wanees3d.html', './tetris.html'];
+let GAME_FILES = ['./colors.html', './iram.html', './borj.html', './wanees3d.html', './tetris.html', './meow.html'];
 try { importScripts('games.js'); if (self.WANEES_GAME_FILES && self.WANEES_GAME_FILES.length) GAME_FILES = self.WANEES_GAME_FILES; } catch (e) { /* keep fallback */ }
 
 const CORE = ['./', './index.html', './games.js', './game-core.css', './game-core.js', './manifest.json',

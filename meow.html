@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ميودوكو · سودوكو القطط | Wanees</title>
+<meta name="theme-color" content="#0b0b0f">
+<meta name="description" content="ميودوكو — ألغاز منطقية لطيفة: ضع قطة واحدة في كل لون وكل صف وعمود، والقطط ما تتلامس. مستويات تتوسّع من ٥×٥ إلى ١٠×١٠.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;900&family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="game-core.css">
+<style>
+  /* ---- Rule chips ---------------------------------------------------- */
+  #rules{display:flex;gap:6px;flex-shrink:0}
+  #rules .rc{flex:1;background:var(--card-bg);border:1.5px solid var(--border);border-radius:12px;
+    padding:7px 8px;display:flex;align-items:center;gap:7px;font-size:0.7rem;line-height:1.35;color:var(--text)}
+  #rules .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5px;width:27px;flex-shrink:0}
+  #rules .mini i{aspect-ratio:1;border-radius:2px;background:#2a2a38;display:block}
+  #rules .mini i.a{background:#b5555f}
+  #rules .mini i.b{background:#3f9f9a}
+  #rules .mini i.k{background:var(--gold);box-shadow:0 0 0 1px var(--gold-light)}
+  @media (max-width:360px){ #rules .rc{font-size:0.64rem} }
+
+  /* ---- Colour palette progress strip --------------------------------- */
+  #palette{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;flex-shrink:0}
+  #palette .pc{width:22px;height:22px;border-radius:7px;display:flex;align-items:center;justify-content:center;
+    font-size:0.72rem;opacity:0.45;transition:opacity .2s,transform .2s;border:1px solid rgba(0,0,0,0.35)}
+  #palette .pc.done{opacity:1;transform:scale(1.12)}
+
+  /* ---- Board ---------------------------------------------------------- */
+  #boardWrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  #board{
+    --n:8; --fs:18px; --gp:3px;
+    direction:ltr;touch-action:none;
+    width:0;height:0;              /* real size set by layout() */
+    display:grid;gap:var(--gp);
+    padding:var(--gp);background:var(--card-bg);border:1.5px solid var(--border);
+    border-radius:var(--wg-radius);box-shadow:0 10px 36px rgba(0,0,0,0.45);
+  }
+  .c{
+    min-width:0;min-height:0;border-radius:clamp(3px,14%,9px);background:var(--cc,#2a2a38);
+    display:flex;align-items:center;justify-content:center;font-size:var(--fs);line-height:1;
+    cursor:pointer;position:relative;transition:filter .12s,transform .08s;
+    box-shadow:var(--bsh,none);
+  }
+  .c:active{transform:scale(0.93)}
+  .c .mk{font-weight:900;color:rgba(255,255,255,0.8);text-shadow:0 1px 2px rgba(0,0,0,0.45);
+    font-family:'Tajawal',sans-serif;pointer-events:none;user-select:none}
+  .c.cat{filter:brightness(1.25) saturate(1.1)}
+  .c.cat::after{content:'';position:absolute;inset:0;border-radius:inherit;
+    box-shadow:inset 0 0 0 2px rgba(255,255,255,0.65)}
+  .c.bad{animation:shake .4s}
+  .c.bad::after{box-shadow:inset 0 0 0 2.5px var(--wrong);background:rgba(224,92,92,0.22)}
+  .c.lit{animation:litPop .5s ease-out}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+  @keyframes litPop{0%{transform:scale(0.4);filter:brightness(2)}60%{transform:scale(1.15)}100%{transform:scale(1)}}
+  .c.solved{animation:winPop .5s ease-out both}
+  @keyframes winPop{0%{transform:scale(1)}40%{transform:scale(1.18);filter:brightness(1.5)}100%{transform:scale(1)}}
+
+  /* ---- Status strip ----------------------------------------------------- */
+  #status{display:flex;justify-content:center;gap:18px;flex-shrink:0;font-size:0.78rem;color:var(--muted)}
+  #status b{font-family:'Tajawal',sans-serif;font-weight:900;color:var(--gold-light);
+    font-variant-numeric:tabular-nums}
+
+  /* ---- Bottom tools ---------------------------------------------------- */
+  #tools{display:flex;gap:8px;flex-shrink:0;justify-content:center}
+  #tools button{flex:1;max-width:150px;background:var(--card-bg);border:1.5px solid var(--border);border-radius:14px;
+    padding:9px 6px;color:var(--text);font-family:'Tajawal',sans-serif;font-weight:700;font-size:0.82rem;
+    cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:border-color .15s,color .15s}
+  #tools button:hover:not(:disabled){border-color:var(--gold);color:var(--gold)}
+  #tools button:disabled{opacity:0.4;cursor:default}
+  #tools .n{font-family:'Tajawal',monospace;color:var(--gold-light);font-size:0.78rem}
+
+  /* ---- Loading -------------------------------------------------------- */
+  #loadOv{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;
+    flex-direction:column;gap:12px;background:rgba(11,11,15,0.85);border-radius:var(--wg-radius)}
+  #loadOv[hidden]{display:none}
+  #loadOv .sp{width:34px;height:34px;border:3px solid var(--border);border-top-color:var(--gold);
+    border-radius:50%;animation:spin .8s linear infinite}
+  #loadOv .tx{font-size:0.82rem;color:var(--muted)}
+  @keyframes spin{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="wg-app">
+  <div class="wg-top">
+    <button class="wg-ico" onclick="WG.goHome()" aria-label="الرئيسية">🏠</button>
+    <div class="wg-pill"><span class="lbl">المستوى</span><span class="val" id="hudLvl">١</span></div>
+    <div class="wg-pill" style="margin-inline:auto"><span class="lbl">⭐</span><span class="val" id="hudScore">٠</span></div>
+    <button class="wg-ico" onclick="showHelp()" aria-label="القواعد">❓</button>
+    <button class="wg-ico" onclick="restartLevel()" aria-label="إعادة المستوى">🔄</button>
+  </div>
+
+  <div id="rules">
+    <div class="rc"><span class="mini"><i class="a"></i><i class="a"></i><i class="b"></i><i class="a"></i><i class="k"></i><i class="b"></i><i class="a"></i><i class="b"></i><i class="b"></i></span>قطة واحدة لكل لون</div>
+    <div class="rc"><span class="mini"><i></i><i class="k"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>واحدة لكل صف وعمود</div>
+    <div class="rc"><span class="mini"><i></i><i></i><i></i><i></i><i class="k"></i><i></i><i></i><i></i><i></i></span>القطط ما تتلامس</div>
+  </div>
+
+  <div id="palette" aria-label="تقدّم الألوان"></div>
+
+  <div id="boardWrap" style="position:relative">
+    <div id="board" role="grid" aria-label="لوحة ميودوكو"></div>
+    <div id="loadOv" hidden><div class="sp"></div><div class="tx">جاري تجهيز اللغز…</div></div>
+  </div>
+
+  <div id="status">
+    <span>⏱ <b id="stTime">٠:٠٠</b></span>
+    <span>🐱 <b id="stCats">٠ من ٥</b></span>
+    <span>💡 <b id="stHints">٠</b></span>
+  </div>
+
+  <div id="tools">
+    <button id="undoBtn" onclick="undo()" disabled>↩️ تراجع</button>
+    <button id="hintBtn" onclick="useHint()">💡 تلميح <span class="n" id="hintN"></span></button>
+  </div>
+</div>
+
+<!-- Start / help -->
+<div class="wg-overlay" id="startOv">
+  <div class="wg-modal">
+    <div class="wg-title">🐱 ميودوكو</div>
+    <p class="wg-desc">لغز منطقي لطيف: رتّب القطط على اللوحة بدون ما تتلامس.</p>
+    <div class="wg-rules">
+      🎨 <b>قطة واحدة</b> في كل منطقة ملوّنة<br>
+      ↔️ <b>قطة واحدة</b> في كل صف وكل عمود<br>
+      🚫 القطط <b>ما تتلامس</b> — ولا حتى من الزوايا<br>
+      👆 انقر المربّع: فاضي ← <b>✕</b> ← <b>🐱</b> ← فاضي<br>
+      ✋ اسحب إصبعك لتعليم عدّة مربّعات بـ<b>✕</b><br>
+      🧩 يبدأ ٥×٥ ويكبر مع المستويات حتى ١٠×١٠
+    </div>
+    <button class="wg-btn" id="startBtn" onclick="startFresh()">▶ ابدأ</button>
+    <button class="wg-btn sec" onclick="WG.goHome()">🏠 الرئيسية</button>
+  </div>
+</div>
+
+<!-- Level complete -->
+<div class="wg-overlay" id="winOv" hidden>
+  <div class="wg-modal">
+    <div class="wg-title" id="winTtl">🎉 أحسنت!</div>
+    <p class="wg-desc" id="winDesc"></p>
+    <button class="wg-btn" onclick="nextLevel()">⬆️ المستوى التالي</button>
+    <button class="wg-btn sec" onclick="WG.goHome()">🏠 الرئيسية</button>
+  </div>
+</div>
+
+<!-- Help -->
+<div class="wg-overlay" id="helpOv" hidden>
+  <div class="wg-modal">
+    <div class="wg-title">📖 القواعد</div>
+    <div class="wg-rules">
+      🎨 <b>قطة واحدة</b> في كل منطقة ملوّنة<br>
+      ↔️ <b>قطة واحدة</b> في كل صف وكل عمود<br>
+      🚫 القطط <b>ما تتلامس</b> — ولا حتى من الزوايا<br>
+      👆 انقر المربّع: فاضي ← <b>✕</b> ← <b>🐱</b> ← فاضي<br>
+      ✋ اسحب إصبعك لتعليم عدّة مربّعات بـ<b>✕</b><br>
+      💡 التلميح يحطّ لك قطة صحيحة، لكنه ينقص من نقاط المستوى
+    </div>
+    <button class="wg-btn" onclick="document.getElementById('helpOv').hidden=true">تمام</button>
+  </div>
+</div>
+
+<!-- Restart confirm -->
+<div class="wg-overlay" id="rsOv" hidden>
+  <div class="wg-modal">
+    <div class="wg-title">إعادة المستوى؟</div>
+    <p class="wg-desc">تختار: تمسح علاماتك وتبقى على نفس اللغز، أو تولّد لغزاً جديداً بنفس المستوى.</p>
+    <button class="wg-btn" onclick="clearMarks()">🧽 امسح وابقَ على اللغز</button>
+    <button class="wg-btn sec" onclick="regenLevel()">🎲 لغز جديد</button>
+    <button class="wg-btn sec" onclick="document.getElementById('rsOv').hidden=true">إلغاء</button>
+  </div>
+</div>
+
+<script src="game-core.js"></script>
+<script>
+'use strict';
+/* =========================================================================
+   ميودوكو · Meowdoku — one cat per colour, per row and per column,
+   and no two cats may touch (orthogonally or diagonally).
+
+   Puzzles are generated at runtime and every one is guaranteed to have
+   exactly ONE solution: a random valid cat placement seeds N colour
+   regions, then boundary cells are traded between regions (hill-climbing)
+   until the solution count drops to 1.
+   ========================================================================= */
+const GAME   = 'meow';
+const LVLKEY = 'meowlvl';
+const SAVE   = 'wanees:save:' + GAME;
+const $ = id => document.getElementById(id);
+const ar = WG.ar;
+
+/* Region colours — 10 hues that stay distinct on a dark board. */
+const COLORS = ['#b5555f','#3f9f9a','#7b8fb8','#d98a4a','#c9a84c',
+                '#8d6fc4','#d279a6','#5f73b8','#5aa469','#a9755a'];
+
+const EMPTY = 0, MARK = 1, CAT = 2;
+
+let n = 5, reg = null, sol = null, state = null;
+let level = 1, score = 0, hints = 0, startedAt = 0;
+let cells = [], history = [], solved = false, generating = false;
+
+/* ======================= generator ======================= */
+function shuffle(a){ for (let i = a.length - 1; i > 0; i--){ const j = Math.random() * (i + 1) | 0; const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function idxs(k){ const o = []; for (let i = 0; i < k; i++) o.push(i); return o; }
+
+function neighbours(size, i){
+  const r = (i / size) | 0, c = i % size, out = [];
+  if (r > 0) out.push(i - size);
+  if (r < size - 1) out.push(i + size);
+  if (c > 0) out.push(i - 1);
+  if (c < size - 1) out.push(i + 1);
+  return out;
+}
+
+function randomSolution(size){
+  const used = new Array(size).fill(false), out = new Array(size).fill(-1);
+  const rec = (r, prev) => {
+    if (r === size) return true;
+    for (const c of shuffle(idxs(size))){
+      if (used[c]) continue;
+      if (prev >= 0 && Math.abs(c - prev) <= 1) continue;
+      used[c] = true; out[r] = c;
+      if (rec(r + 1, c)) return true;
+      used[c] = false; out[r] = -1;
+    }
+    return false;
+  };
+  return rec(0, -1) ? out : null;
+}
+
+const MIN_REGION = 2;   // a 1-cell region would hand the player a free cat
+
+function growRegions(size, solution, bias){
+  const R = new Int8Array(size * size).fill(-1);
+  const sz = new Array(size).fill(1);
+  const front = [];
+  for (let r = 0; r < size; r++){
+    const s = r * size + solution[r];
+    R[s] = r; front.push(new Set(neighbours(size, s)));
+  }
+  let remaining = size * size - size, guard = 0;
+  // give every region its minimum share first, so none stays a giveaway
+  for (const g of shuffle(idxs(size))){
+    while (sz[g] < MIN_REGION && remaining > 0){
+      const open = [...front[g]].filter(i => R[i] === -1);
+      if (!open.length) break;
+      const t = open[(Math.random() * open.length) | 0];
+      R[t] = g; sz[g]++; remaining--;
+      for (const j of neighbours(size, t)) if (R[j] === -1) front[g].add(j);
+      for (let k = 0; k < size; k++) front[k].delete(t);
+    }
+  }
+  if (sz.some(v => v < MIN_REGION)) return null;
+  while (remaining > 0){
+    if (++guard > size * size * 400) return null;
+    const live = shuffle(idxs(size)).filter(id => front[id].size > 0);
+    if (!live.length) return null;
+    live.sort((a, b) => bias ? sz[b] - sz[a] : sz[a] - sz[b]);
+    const pick = live[Math.random() < 0.65 ? 0 : (Math.random() * live.length) | 0];
+    const open = [...front[pick]].filter(i => R[i] === -1);
+    if (!open.length){ front[pick].clear(); continue; }
+    const t = open[(Math.random() * open.length) | 0];
+    R[t] = pick; sz[pick]++; remaining--;
+    for (const j of neighbours(size, t)) if (R[j] === -1) front[pick].add(j);
+    for (let k = 0; k < size; k++) front[k].delete(t);
+  }
+  return R;
+}
+
+function countSolutions(size, R, cap){
+  let count = 0;
+  const rec = (r, cols, regs, prev) => {
+    if (count >= cap) return;
+    if (r === size){ count++; return; }
+    for (let c = 0; c < size; c++){
+      if (cols & (1 << c)) continue;
+      if (prev >= 0 && Math.abs(c - prev) <= 1) continue;
+      const g = R[r * size + c];
+      if (regs & (1 << g)) continue;
+      rec(r + 1, cols | (1 << c), regs | (1 << g), c);
+      if (count >= cap) return;
+    }
+  };
+  rec(0, 0, 0, -1);
+  return count;
+}
+
+function stillConnected(size, R, g, cut, seed){
+  let total = 0;
+  for (let i = 0; i < size * size; i++) if (R[i] === g && i !== cut) total++;
+  if (!total) return false;
+  const seen = new Set([seed]), st = [seed];
+  while (st.length){
+    const i = st.pop();
+    for (const j of neighbours(size, i)) if (R[j] === g && j !== cut && !seen.has(j)){ seen.add(j); st.push(j); }
+  }
+  return seen.size === total;
+}
+
+function generate(size, budgetMs){
+  const t0 = Date.now();
+  while (Date.now() - t0 < budgetMs){
+    const solution = randomSolution(size);
+    if (!solution) continue;
+    const seeds = solution.map((c, r) => r * size + c);
+    const seedSet = new Set(seeds);
+    const R = growRegions(size, solution, Math.random() < 0.5);
+    if (!R) continue;
+    let cur = countSolutions(size, R, 60), stall = 0;
+    while (cur !== 1 && stall < 400 && Date.now() - t0 < budgetMs){
+      const sz = new Array(size).fill(0);
+      for (let i = 0; i < size * size; i++) sz[R[i]]++;
+      const cands = [];
+      for (let i = 0; i < size * size; i++){
+        if (seedSet.has(i)) continue;
+        const g = R[i];
+        if (sz[g] <= MIN_REGION) continue;        // never starve a region
+        for (const j of neighbours(size, i)) if (R[j] !== g){ cands.push([i, R[j]]); break; }
+      }
+      if (!cands.length) break;
+      const pair = cands[(Math.random() * cands.length) | 0];
+      const cell = pair[0], to = pair[1], from = R[cell];
+      if (!stillConnected(size, R, from, cell, seeds[from])){ stall++; continue; }
+      R[cell] = to;
+      const nc = countSolutions(size, R, 60);
+      if (nc >= 1 && nc <= cur){ cur = nc; stall = 0; }
+      else { R[cell] = from; stall++; }
+    }
+    if (cur === 1) return { reg: R, sol: solution };
+  }
+  return null;
+}
+
+/* ======================= board rendering ======================= */
+function sizeFor(lv){
+  if (lv <= 3)  return 5;
+  if (lv <= 7)  return 6;
+  if (lv <= 12) return 7;
+  if (lv <= 20) return 8;
+  if (lv <= 32) return 9;
+  return 10;
+}
+
+function buildBoard(){
+  const b = $('board');
+  const f = document.createDocumentFragment();
+  cells = [];
+  for (let i = 0; i < n * n; i++){
+    const d = document.createElement('div');
+    d.className = 'c';
+    d.dataset.i = i;
+    d.style.setProperty('--cc', COLORS[reg[i] % COLORS.length]);
+    // dark separator on region boundaries so touching colours stay readable
+    const r = (i / n) | 0, c = i % n, sh = [];
+    if (r === 0 || reg[i - n] !== reg[i]) sh.push('inset 0 3px 0 rgba(0,0,0,0.42)');
+    if (r === n - 1 || reg[i + n] !== reg[i]) sh.push('inset 0 -3px 0 rgba(0,0,0,0.42)');
+    if (c === 0 || reg[i - 1] !== reg[i]) sh.push('inset 3px 0 0 rgba(0,0,0,0.42)');
+    if (c === n - 1 || reg[i + 1] !== reg[i]) sh.push('inset -3px 0 0 rgba(0,0,0,0.42)');
+    if (sh.length) d.style.setProperty('--bsh', sh.join(','));
+    d.innerHTML = '<span class="mk"></span>';
+    f.appendChild(d);
+    cells.push(d);
+  }
+  b.replaceChildren(f);
+  buildPalette();
+  layout();
+}
+
+function buildPalette(){
+  const f = document.createDocumentFragment();
+  for (let g = 0; g < n; g++){
+    const d = document.createElement('div');
+    d.className = 'pc'; d.dataset.g = g;
+    d.style.background = COLORS[g % COLORS.length];
+    f.appendChild(d);
+  }
+  $('palette').replaceChildren(f);
+}
+
+/* The board must stay a perfect square that fits the free space in both
+   axes. aspect-ratio can't express "whichever of the two is smaller" here,
+   so the size is measured and applied directly. */
+function layout(){
+  const b = $('board'), wrap = $('boardWrap');
+  const avail = Math.floor(Math.min(wrap.clientWidth, wrap.clientHeight));
+  if (avail <= 0) return;
+  const gp = Math.max(2, Math.min(4, Math.round(avail * 0.007)));
+  const inner = avail - gp * (n + 1) - 3;           // 3 = 1.5px border ×2
+  const cell = Math.max(10, Math.floor(inner / n));
+  const size = cell * n + gp * (n + 1) + 3;
+  b.style.setProperty('--n', n);
+  b.style.setProperty('--gp', gp + 'px');
+  b.style.gridTemplateColumns = 'repeat(' + n + ',' + cell + 'px)';
+  b.style.gridAutoRows = cell + 'px';
+  b.style.width = size + 'px';
+  b.style.height = size + 'px';
+  b.style.setProperty('--fs', Math.max(9, Math.floor(cell * 0.58)) + 'px');
+}
+addEventListener('resize', layout);
+addEventListener('orientationchange', () => setTimeout(layout, 120));
+try { new ResizeObserver(layout).observe($('boardWrap')); } catch (e) {}
+
+/* ======================= rules checking ======================= */
+function catList(){
+  const out = [];
+  for (let i = 0; i < n * n; i++) if (state[i] === CAT) out.push(i);
+  return out;
+}
+
+/* Indices of cats that break a rule, so they can be flagged live. */
+function conflicts(){
+  const cats = catList(), bad = new Set();
+  const byRow = {}, byCol = {}, byReg = {};
+  for (const i of cats){
+    const r = (i / n) | 0, c = i % n, g = reg[i];
+    (byRow[r] = byRow[r] || []).push(i);
+    (byCol[c] = byCol[c] || []).push(i);
+    (byReg[g] = byReg[g] || []).push(i);
+  }
+  for (const m of [byRow, byCol, byReg])
+    for (const k in m) if (m[k].length > 1) m[k].forEach(i => bad.add(i));
+  for (const a of cats) for (const b of cats){
+    if (a >= b) continue;
+    const ar_ = (a / n) | 0, ac = a % n, br = (b / n) | 0, bc = b % n;
+    if (Math.abs(ar_ - br) <= 1 && Math.abs(ac - bc) <= 1){ bad.add(a); bad.add(b); }
+  }
+  return bad;
+}
+
+function render(){
+  const bad = conflicts();
+  for (let i = 0; i < n * n; i++){
+    const d = cells[i], s = state[i];
+    d.firstChild.textContent = s === CAT ? '🐱' : s === MARK ? '✕' : '';
+    d.classList.toggle('cat', s === CAT);
+    const isBad = s === CAT && bad.has(i);
+    if (isBad && !d.classList.contains('bad')) d.classList.add('bad');
+    if (!isBad) d.classList.remove('bad');
+  }
+  // palette: a colour lights up once it holds exactly one, conflict-free cat
+  const per = {};
+  for (const i of catList()) per[reg[i]] = (per[reg[i]] || 0) + 1;
+  $('palette').querySelectorAll('.pc').forEach(p => {
+    const g = +p.dataset.g;
+    const ok = per[g] === 1 && !catList().some(i => reg[i] === g && bad.has(i));
+    p.classList.toggle('done', ok);
+    p.textContent = ok ? '🐱' : '';
+  });
+  $('undoBtn').disabled = !history.length || solved;
+  updateHud();
+  save();
+}
+
+function checkWin(){
+  if (solved) return;
+  const cats = catList();
+  if (cats.length !== n) return;
+  if (conflicts().size) return;
+  solved = true;
+  const secs = Math.round((Date.now() - startedAt) / 1000);
+  const gain = Math.max(60, n * n * 12 - hints * 60 - secs * 2);
+  score += gain;
+  WG.recordBest(GAME, score);
+  WG.recordBest(LVLKEY, level);
+  updateHud();
+  cats.forEach((i, k) => setTimeout(() => cells[i].classList.add('solved'), k * 55));
+  WG.sfx.win(); WG.vibe([40, 50, 140]);
+  try { localStorage.removeItem(SAVE); } catch (e) {}
+  setTimeout(() => {
+    $('winTtl').textContent = 'المستوى ' + ar(level) + ' ✅';
+    $('winDesc').innerHTML = '+<b>' + ar(gain) + '</b> نقطة · بوقت ' + ar(secs) + ' ثانية' +
+      (hints ? ' · استخدمت ' + ar(hints) + ' تلميح' : ' · بدون تلميحات 👏') +
+      '<br>مجموعك ' + ar(score) + ' · أفضل نتيجة ' + ar(WG.loadBest(GAME));
+    $('winOv').hidden = false;
+  }, cats.length * 55 + 420);
+}
+
+/* ======================= input ======================= */
+let ptr = null, painted = null, batch = null, lastCell = -1;
+
+function cellFromEvent(e){
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (!el) return -1;
+  const c = el.closest ? el.closest('.c') : null;
+  return c ? +c.dataset.i : -1;
+}
+
+function applyChange(i, next, bucket){
+  if (state[i] === next) return;
+  bucket.push([i, state[i]]);
+  state[i] = next;
+}
+
+$('board').addEventListener('pointerdown', e => {
+  if (solved || generating) return;
+  e.preventDefault();
+  WG.initAudio();
+  const i = cellFromEvent(e);
+  if (i < 0) return;
+  ptr = e.pointerId; painted = false; batch = []; lastCell = i;
+  try { $('board').setPointerCapture(ptr); } catch (err) {}
+});
+
+$('board').addEventListener('pointermove', e => {
+  if (ptr === null || e.pointerId !== ptr) return;
+  const i = cellFromEvent(e);
+  if (i < 0 || i === lastCell) return;
+  lastCell = i;
+  painted = true;                       // dragging paints ✕ on empty cells
+  if (state[i] === EMPTY){
+    applyChange(i, MARK, batch);
+    render(); WG.sfx.tap(); WG.vibe(4);
+  }
+});
+
+function finishPointer(e){
+  if (ptr === null || e.pointerId !== ptr) return;
+  try { $('board').releasePointerCapture(ptr); } catch (err) {}
+  ptr = null;
+  if (!painted){
+    const i = lastCell;
+    const next = state[i] === EMPTY ? MARK : state[i] === MARK ? CAT : EMPTY;
+    applyChange(i, next, batch);
+    if (next === CAT){ WG.sfx.good(); WG.vibe(12); cells[i].classList.add('lit'); setTimeout(() => cells[i].classList.remove('lit'), 520); }
+    else WG.sfx.tap(), WG.vibe(5);
+  }
+  if (batch && batch.length) history.push(batch);
+  batch = null;
+  render();
+  checkWin();
+}
+$('board').addEventListener('pointerup', finishPointer);
+$('board').addEventListener('pointercancel', e => { if (ptr !== null && e.pointerId === ptr){ ptr = null; if (batch && batch.length) history.push(batch); batch = null; render(); } });
+$('board').addEventListener('contextmenu', e => e.preventDefault());
+
+function undo(){
+  if (!history.length || solved) return;
+  const b = history.pop();
+  for (let k = b.length - 1; k >= 0; k--) state[b[k][0]] = b[k][1];
+  WG.sfx.tick(); WG.vibe(6);
+  render();
+}
+
+/* ======================= hint ======================= */
+function useHint(){
+  if (solved || generating) return;
+  WG.initAudio();
+  // a wrongly-placed cat is the more useful thing to point out first
+  const wrong = catList().filter(i => sol[(i / n) | 0] !== i % n);
+  if (wrong.length){
+    const i = wrong[(Math.random() * wrong.length) | 0];
+    hints++; updateHud();
+    cells[i].classList.add('bad');
+    WG.toast('هذي القطة في مكان غلط');
+    WG.sfx.bad(); WG.vibe([30, 40, 30]);
+    const b = [];
+    applyChange(i, EMPTY, b);
+    history.push(b);
+    setTimeout(render, 450);
+    return;
+  }
+  const missing = [];
+  for (let r = 0; r < n; r++){
+    const i = r * n + sol[r];
+    if (state[i] !== CAT) missing.push(i);
+  }
+  if (!missing.length) return;
+  const i = missing[(Math.random() * missing.length) | 0];
+  hints++; updateHud();
+  const b = [];
+  applyChange(i, CAT, b);
+  history.push(b);
+  cells[i].classList.add('lit');
+  setTimeout(() => cells[i].classList.remove('lit'), 520);
+  WG.sfx.levelup(); WG.vibe(18);
+  render();
+  checkWin();
+}
+
+/* ======================= level flow ======================= */
+function updateHud(){
+  $('hudLvl').textContent = ar(level);
+  $('hudScore').textContent = ar(score);
+  $('hintN').textContent = hints ? '(' + ar(hints) + ')' : '';
+  $('stHints').textContent = ar(hints);
+  // "٥ / ٩" is ambiguous next to Arabic-Indic digits in an RTL run — spell it out
+  $('stCats').textContent = ar(state ? catList().length : 0) + ' من ' + ar(n);
+}
+
+/* Elapsed-time readout; it freezes once the level is solved. */
+let tickInt = 0;
+function tickTime(){
+  if (!startedAt || solved || generating) return;
+  const s = Math.floor((Date.now() - startedAt) / 1000);
+  $('stTime').textContent = ar(Math.floor(s / 60)) + ':' + ar(String(s % 60).padStart(2, '0'));
+}
+clearInterval(tickInt);
+tickInt = setInterval(tickTime, 1000);
+
+function loadLevel(keepScore){
+  generating = true; solved = false; history = []; hints = 0;
+  $('winOv').hidden = true; $('rsOv').hidden = true;
+  n = sizeFor(level);
+  $('loadOv').hidden = false;
+  $('stTime').textContent = '٠:٠٠';
+  updateHud();
+  // yield a frame so the spinner paints before the (synchronous) search
+  setTimeout(() => {
+    const p = generate(n, 6000) || generate(n, 6000);
+    if (!p){ $('loadOv').querySelector('.tx').textContent = 'تعذّر التجهيز — جرّب مرة أخرى'; generating = false; return; }
+    reg = p.reg; sol = p.sol;
+    state = new Uint8Array(n * n);
+    buildBoard();
+    $('loadOv').hidden = true;
+    generating = false;
+    startedAt = Date.now();
+    render();
+  }, 30);
+}
+
+function startFresh(){
+  WG.initAudio();
+  $('startOv').hidden = true;
+  loadLevel();
+}
+function nextLevel(){ level++; saveProgress(); loadLevel(); }
+function restartLevel(){ if (generating) return; $('rsOv').hidden = false; }
+function clearMarks(){
+  $('rsOv').hidden = true;
+  if (!state) return;
+  state.fill(EMPTY); history = []; solved = false; startedAt = Date.now();
+  $('stTime').textContent = '٠:٠٠';
+  WG.sfx.tick(); render();
+}
+function regenLevel(){ $('rsOv').hidden = true; loadLevel(); }
+function showHelp(){ $('helpOv').hidden = false; }
+
+/* ======================= persistence ======================= */
+function saveProgress(){
+  try { localStorage.setItem('wanees:prog:' + GAME, JSON.stringify({ level, score })); } catch (e) {}
+}
+function save(){
+  if (!state || solved || generating) return;
+  try {
+    localStorage.setItem(SAVE, JSON.stringify({
+      level, score, hints, n,
+      reg: Array.from(reg), sol, state: Array.from(state)
+    }));
+  } catch (e) {}
+  saveProgress();
+}
+function loadSave(){
+  try {
+    const raw = localStorage.getItem(SAVE);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (!s || !s.n || !Array.isArray(s.reg) || s.reg.length !== s.n * s.n) return null;
+    if (!Array.isArray(s.sol) || s.sol.length !== s.n) return null;
+    return s;
+  } catch (e) { return null; }
+}
+
+/* ======================= boot ======================= */
+(function boot(){
+  let prog = null;
+  try { prog = JSON.parse(localStorage.getItem('wanees:prog:' + GAME) || 'null'); } catch (e) {}
+  if (prog && prog.level > 0){ level = prog.level; score = prog.score || 0; }
+  updateHud();
+
+  const resume = loadSave();
+  const ov = $('startOv');
+  if (resume){
+    const btn = $('startBtn');
+    btn.textContent = '▶ كمّل المستوى ' + ar(resume.level);
+    btn.setAttribute('onclick', 'resumeSave()');
+    const fresh = document.createElement('button');
+    fresh.className = 'wg-btn sec';
+    fresh.textContent = '🎲 لغز جديد';
+    fresh.setAttribute('onclick', 'startFresh()');
+    btn.after(fresh);
+    window.__resume = resume;
+  } else if (level > 1){
+    $('startBtn').textContent = '▶ تابع من المستوى ' + ar(level);
+    ov.querySelector('.wg-desc').textContent =
+      'وصلت للمستوى ' + ar(level) + ' بمجموع ' + ar(score) + ' نقطة. كمّل من هنا.';
+  }
+})();
+
+function resumeSave(){
+  const s = window.__resume;
+  if (!s) return startFresh();
+  WG.initAudio();
+  $('startOv').hidden = true;
+  level = s.level; score = s.score || 0; hints = s.hints || 0;
+  n = s.n; reg = Int8Array.from(s.reg); sol = s.sol;
+  state = Uint8Array.from(s.state);
+  solved = false; history = []; generating = false; startedAt = Date.now();
+  buildBoard(); updateHud(); render();
+}
+
+WG.onHidden(save);
+WG.registerSW();
+</script>
+</body>
+</html>
